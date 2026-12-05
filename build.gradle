@@ -1,0 +1,228 @@
+// ================================================================
+// 🎮 IAFurnitureBreakRestricter - Minecraft Plugin
+// ================================================================
+// 📖 Repository: https://github.com/alex2276564/IAFurnitureBreakRestricter
+// 🔧 Build tool: Gradle
+// ☕ Java version: 17
+// 🎯 Target: Paper/Folia 1.16.5+
+// ================================================================
+
+// ================================================================
+// 🔌 PLUGINS
+// ================================================================
+// Core build plugins and tooling
+// ================================================================
+
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'           // Shadow JAR (shading dependencies)
+    id 'xyz.jpenilla.run-paper' version '3.1.0'       // Paper test server runner
+}
+
+// ================================================================
+// 📦 PROJECT INFORMATION
+// ================================================================
+
+group = 'uz.alex2276564'
+version = '1.0.3'
+
+// ================================================================
+// ☕ JAVA CONFIGURATION
+// ================================================================
+
+def targetJavaVersion = 17
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    sourceCompatibility = javaVersion
+    targetCompatibility = javaVersion
+
+    // Use toolchain if current Java version is older than target
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+// ================================================================
+// 📚 REPOSITORIES
+// ================================================================
+// Maven repositories for dependency resolution
+// ================================================================
+
+repositories {
+    // ----------------------------------------------------------------
+    // 🌍 Public repositories
+    // ----------------------------------------------------------------
+    mavenCentral()
+
+    // ----------------------------------------------------------------
+    // 📦 Minecraft/Paper repositories
+    // ----------------------------------------------------------------
+    maven {
+        name = 'papermc-repo'
+        url = 'https://repo.papermc.io/repository/maven-public/'
+    }
+
+    maven {
+        name = 'sonatype'
+        url = 'https://oss.sonatype.org/content/groups/public/'
+    }
+
+    // ----------------------------------------------------------------
+    // 🔌 Plugin repositories
+    // ----------------------------------------------------------------
+    maven {
+        name = 'jitpack'
+        url = 'https://jitpack.io'
+    }
+
+    maven {
+        name = 'tcoded-releases'
+        url = 'https://repo.tcoded.com/releases'
+    }
+}
+
+// ================================================================
+// 📦 DEPENDENCIES
+// ================================================================
+// Project dependencies organized by category
+// ================================================================
+
+dependencies {
+    // ----------------------------------------------------------------
+    // 🎮 Minecraft API (compileOnly - provided by server)
+    // ----------------------------------------------------------------
+    compileOnly 'com.destroystokyo.paper:paper-api:1.16.5-R0.1-SNAPSHOT'
+
+    // ----------------------------------------------------------------
+    // 🔌 Plugin APIs (compileOnly - optional soft dependencies)
+    // ----------------------------------------------------------------
+    compileOnly 'com.github.LoneDev6:API-ItemsAdder:3.6.3-beta-14'
+
+    // ----------------------------------------------------------------
+    // 🛠️ Development tools (compileOnly + annotationProcessor)
+    // ----------------------------------------------------------------
+    compileOnly 'org.projectlombok:lombok:1.18.48'
+    annotationProcessor 'org.projectlombok:lombok:1.18.48'
+
+    testCompileOnly 'org.projectlombok:lombok:1.18.48'
+    testAnnotationProcessor 'org.projectlombok:lombok:1.18.48'
+
+    // ----------------------------------------------------------------
+    // 📚 Libraries (implementation - will be shaded into final JAR)
+    // ----------------------------------------------------------------
+    // JSON serialization
+    implementation 'com.alibaba.fastjson2:fastjson2:2.0.66'
+
+    // Folia compatibility layer
+    implementation 'com.tcoded:FoliaLib:0.5.2'
+}
+
+// ================================================================
+// 🔒 DEPENDENCY LOCKING
+// ================================================================
+// Ensures reproducible builds and better security scanning
+//
+// 📝 How to use:
+// 1. If you update dependencies, first DELETE the existing lockfile:
+//    rm gradle.lockfile (or delete it manually)
+// 2. Then generate a fresh lock by running:
+//    ./gradlew dependencies --write-locks --refresh-dependencies
+// 3. Commit both build.gradle and the new gradle.lockfile
+//
+// 🔐 Benefits:
+// • Reproducible builds across all environments
+// • Full visibility for security scanners (OSV, Trivy)
+// • Protection against dependency confusion attacks
+// ================================================================
+
+dependencyLocking {
+    lockAllConfigurations()
+}
+
+// ================================================================
+// 📦 SHADOW JAR (SHADING)
+// ================================================================
+// ⚠️ IMPORTANT: Shading is REQUIRED for legacy compatibility!
+// 
+// Why shading is necessary:
+// • Old server versions (1.16.x and below) don't provide modern libraries
+// • Libraries like Gson may be outdated or missing on legacy servers
+// • Shading ensures all dependencies are bundled and isolated
+// • Prevents conflicts with other plugins using different versions
+// 
+// Relocation strategy:
+// • All shaded libraries moved to uz.alex2276564.iafurniturebreakrestricter.libs.*
+// • This prevents classpath conflicts with other plugins
+// ================================================================
+
+shadowJar {
+    // Don't append '-all' suffix to JAR filename
+    archiveClassifier.set('')
+
+    // Merge service files (required for some libraries)
+    mergeServiceFiles()
+
+    // ----------------------------------------------------------------
+    // 📦 Library relocations (prevent conflicts)
+    // ----------------------------------------------------------------
+    relocate 'com.alibaba.fastjson2', 'uz.alex2276564.iafurniturebreakrestricter.libs.fastjson2'
+    relocate 'com.tcoded.folialib', 'uz.alex2276564.iafurniturebreakrestricter.libs.folialib'
+}
+
+// ================================================================
+// 🏗️ BUILD CONFIGURATION
+// ================================================================
+
+// Integrating shadowJar into the build lifecycle
+tasks.assemble {
+    dependsOn(shadowJar)
+}
+
+// Disable the standard JAR so that it doesn't overwrite the Shadow file
+tasks.jar {
+    enabled = false
+}
+
+// ================================================================
+// ⚙️ TASKS
+// ================================================================
+
+// ----------------------------------------------------------------
+// 🎮 Development server (run-paper plugin)
+// ----------------------------------------------------------------
+tasks {
+    runServer {
+        // Minecraft version for local testing
+        // Plugin JAR (shadowJar) will be automatically loaded
+        minecraftVersion('1.16.5')
+    }
+}
+
+// ----------------------------------------------------------------
+// ☕ Java compilation
+// ----------------------------------------------------------------
+tasks.withType(JavaCompile).configureEach {
+    // Use UTF-8 encoding for source files
+    options.encoding = 'UTF-8'
+
+    // Use --release flag if Java 10+ (better compatibility)
+    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+        options.release.set(targetJavaVersion)
+    }
+}
+
+// ----------------------------------------------------------------
+// 📄 Resource processing (plugin.yml, config.yml, etc.)
+// ----------------------------------------------------------------
+processResources {
+    // Expand ${version} placeholder in plugin.yml
+    def props = [version: version]
+    inputs.properties props
+
+    filteringCharset = 'UTF-8'
+
+    filesMatching('plugin.yml') {
+        expand props
+    }
+}

@@ -1,0 +1,46 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+  ],
+
+  packageRules: [
+    {
+      // slsa-framework/actions must stay pinned by TAG: the tag in "uses:" is
+      // the signer identity recorded in the Sigstore certificate and checked
+      // by consumers. The built-in github-actions manager (which would pin
+      // it to a SHA) is disabled for it; the custom manager below handles it.
+      matchManagers: ["github-actions"],
+      matchPackageNames: ["slsa-framework/actions"],
+      enabled: false,
+    },
+    {
+      // All occurrences of the tag are updated together in a single PR.
+      matchPackageNames: ["slsa-framework/actions"],
+      groupName: "slsa-framework/actions",
+    },
+  ],
+
+  customManagers: [
+    {
+      // Tag of slsa-framework/actions: every "uses:" line and SLSA_ACTIONS_REF.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/release\\.ya?ml$/"],
+      matchStrings: [
+        "uses:\\s*slsa-framework/actions/[^@\\s]+@(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "SLSA_ACTIONS_REF:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+      ],
+      depNameTemplate: "slsa-framework/actions",
+      datasourceTemplate: "github-tags",
+    },
+    {
+      // Versions marked with a "# renovate: datasource=... depName=..." comment
+      // (slsa-attester and slsa-verifier releases).
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/release\\.ya?ml$/"],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*(?:version|[A-Z_]+_VERSION):\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+      ],
+    },
+  ],
+}
