@@ -6,16 +6,19 @@
 
   packageRules: [
     {
-      // slsa-framework/actions must stay pinned by TAG: the tag in "uses:" is
-      // the signer identity recorded in the Sigstore certificate and checked
-      // by consumers. The built-in github-actions manager (which would pin
-      // it to a SHA) is disabled for it; the custom manager below handles it.
+      matchManagers: ["github-actions"],
+    },
+    {
+      // slsa-framework/actions is handled ONLY by the custom manager below.
+      // Its tag appears in several places (two "uses:" lines and
+      // SLSA_ACTIONS_REF) and doubles as the signer identity recorded in the
+      // Sigstore certificate, so all of them must change together.
       matchManagers: ["github-actions"],
       matchPackageNames: ["slsa-framework/actions"],
       enabled: false,
     },
     {
-      // All occurrences of the tag are updated together in a single PR.
+      // Every occurrence is updated in a single PR.
       matchPackageNames: ["slsa-framework/actions"],
       groupName: "slsa-framework/actions",
     },
@@ -34,8 +37,8 @@
       datasourceTemplate: "github-tags",
     },
     {
-      // Versions marked with a "# renovate: datasource=... depName=..." comment
-      // (slsa-attester and slsa-verifier releases).
+      // Versions marked with a "renovate: datasource=... depName=..." comment
+      // on the line above (slsa-attester and slsa-verifier releases).
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/release\\.ya?ml$/"],
       matchStrings: [

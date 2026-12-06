@@ -1,6 +1,40 @@
 name: Release Minecraft Plugin
 
 # =============================================================================
+# SECURITY MODEL / TRUST BOUNDARIES
+# -----------------------------------------------------------------------------
+# INDEPENDENT (outside this repository's control):
+#   - The SIGNER. Provenance is generated and signed by the reusable workflow
+#     slsa-framework/actions (attest_actions.yml, running slsa-attester) in a
+#     job of its own. The Sigstore certificate identifies that workflow at a
+#     pinned release tag, so nothing in this repository can forge the
+#     signature, and consumers pin that identity when they verify.
+#
+# NOT INDEPENDENT (controlled by this repository):
+#   - The BUILDER. Gradle runs in the "build" job of THIS workflow. The
+#     attester only observes the run and attests the artifacts the build job
+#     uploaded. The provenance names this workflow as the builder (builder.id).
+#
+# WHAT THE PROVENANCE PROVES:
+#   - Which repository, branch, commit and workflow run produced the JAR,
+#     and that the file was not modified after the attested build.
+#
+# WHAT IT DOES NOT PROVE:
+#   - That the build itself was honest. If this repository, this workflow, a
+#     dependency or an action used by the build job is compromised, the
+#     attester will faithfully sign the malicious output.
+#
+# MITIGATIONS IN THIS FILE:
+#   - Releases can only be run from RELEASE_BRANCH (and verify checks it too).
+#   - No Gradle cache is restored, and the Gradle wrapper is validated.
+#   - The attester release is pinned and verified against its own provenance.
+#   - The JAR is verified against the provenance BEFORE anything is published.
+#   Recommended outside this file: rulesets/branch protection for the release
+#   branch and release tags, a protected deployment environment, and
+#   reproducible builds.
+# =============================================================================
+
+# =============================================================================
 # WORKFLOW CONFIG
 # -----------------------------------------------------------------------------
 # PLUGIN_NAME      - human-readable plugin name used for artifacts & releases.
@@ -64,9 +98,12 @@ jobs:
     name: build
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+
     outputs:
       jar_name: ${{ steps.jar.outputs.jar_name }}
       sha256: ${{ steps.jar.outputs.sha256 }}
+      provenance_name: ${{ steps.jar.outputs.provenance_name }}
+
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.23.0
@@ -75,13 +112,22 @@ jobs:
 
       # workflow_dispatch can be started from any branch, including one with
       # a modified copy of this workflow. Only the release branch may publish.
-      - name: Ensure the release runs from ${{ env.RELEASE_BRANCH }}
+      # The tag is validated here so that a bad version fails before the build.
+      - name: Validate release inputs
+
         env:
           CURRENT_REF: ${{ github.ref }}
           EXPECTED_REF: refs/heads/${{ env.RELEASE_BRANCH }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+
         run: |
           if [ "$CURRENT_REF" != "$EXPECTED_REF" ]; then
             echo "::error::Releases may only be run from $EXPECTED_REF (current: $CURRENT_REF)"
+            exit 1
+          fi
+          if [[ "$RELEASE_VERSION" == -* ]] ||
+             ! git check-ref-format "refs/tags/$RELEASE_VERSION"; then
+            echo "::error::Invalid release version / tag name: $RELEASE_VERSION"
             exit 1
           fi
 
@@ -142,11 +188,19 @@ jobs:
           fi
           JAR_FILE="${jars[0]}"
           JAR_NAME=$(basename "$JAR_FILE")
+          # The name ends up in file paths and release notes: keep it boring.
+          if [[ ! "$JAR_NAME" =~ ^[A-Za-z0-9._+-]+\.jar$ ]]; then
+            echo "::error::Unexpected JAR file name: $JAR_NAME"
+            exit 1
+          fi
           SHA=$(sha256sum "$JAR_FILE" | cut -d' ' -f1)
+          # Release asset name of the provenance: <jar name without .jar>.intoto.jsonl
+          PROVENANCE_NAME="${JAR_NAME%.jar}.intoto.jsonl"
           {
             echo "jar_file=$JAR_FILE"
             echo "jar_name=$JAR_NAME"
             echo "sha256=$SHA"
+            echo "provenance_name=$PROVENANCE_NAME"
           } >> "$GITHUB_OUTPUT"
           echo "Built JAR: $JAR_FILE"
           echo "SHA-256 : $SHA"
@@ -177,7 +231,7 @@ jobs:
   #   attester from the repository tip, unpinned and unverified.
   # - The attester version is pinned explicitly: the reusable workflow
   #   passes an empty "version" when none is given.
-  # - The "uses:" tag must be a release tag, never a branch or a SHA, and
+  # - The "uses:" ref must be a release tag, never a branch or a SHA, and
   #   must match SLSA_ACTIONS_REF above.
   # - harden-runner cannot be added to this job: GitHub does not allow
   #   injecting steps into a called reusable workflow.
@@ -185,10 +239,12 @@ jobs:
   provenance:
     name: provenance
     needs: build
+
     permissions:
       actions: read     # read the run's jobs and artifacts
       id-token: write   # Sigstore keyless signing
       contents: read
+
     uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.3
     with:
       watch-jobs: build
@@ -214,8 +270,10 @@ jobs:
     needs: [ build, provenance ]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+
     permissions:
       contents: read
+
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.23.0
@@ -238,9 +296,11 @@ jobs:
       # so a rename upstream fails here (before release) with a clear message.
       - name: Locate files to verify
         id: files
+
         env:
           JAR_NAME: ${{ needs.build.outputs.jar_name }}
           EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+
         run: |
           set -euo pipefail
           echo "=== downloaded files ==="
@@ -288,11 +348,13 @@ jobs:
   # ================================================================
   release:
     name: 🚀 GitHub Release
-    needs: [ build, provenance, verify ]
+    needs: [ build, verify ]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+
     permissions:
       contents: write
+
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.23.0
@@ -311,11 +373,15 @@ jobs:
           name: slsa-attestations
           path: slsa
 
-      # By convention SLSA tools name the release asset attestations.intoto.jsonl.
+      # The provenance is published as <jar name>.intoto.jsonl. The verifier
+      # accepts any file name, so the name only has to be easy to recognize.
       - name: Prepare release files
+
         env:
           JAR_NAME: ${{ needs.build.outputs.jar_name }}
+          PROVENANCE_NAME: ${{ needs.build.outputs.provenance_name }}
           EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+
         run: |
           set -euo pipefail
 
@@ -333,7 +399,7 @@ jobs:
             find slsa -type f
             exit 1
           fi
-          cp -- "${found[0]}" dist/attestations.intoto.jsonl
+          cp -- "${found[0]}" "dist/$PROVENANCE_NAME"
 
           echo "=== dist contents ==="
           ls -l dist
@@ -384,32 +450,46 @@ jobs:
 
             ### 2. Verify SLSA provenance (supply-chain integrity)
 
-            This release ships SLSA build provenance for the JAR. It is signed
-            via Sigstore by the independent `attest_actions.yml` workflow of
-            [slsa-framework/actions](https://github.com/slsa-framework/actions),
-            and it names this repository's release workflow as the builder.
+            This release ships SLSA build provenance for the JAR.
+
+            - The provenance is **signed** (Sigstore) by the independent
+              `attest_actions.yml` workflow of
+              [slsa-framework/actions](https://github.com/slsa-framework/actions).
+            - The provenance names this repository's release workflow as the
+              **builder**: the JAR was built by this repository's GitHub Actions
+              workflow run, and the signer observed that run.
 
             #### 2.1. Download
 
             - `${{ needs.build.outputs.jar_name }}`
-            - `attestations.intoto.jsonl`
+            - `${{ needs.build.outputs.provenance_name }}`
 
             #### 2.2. Get `slsa-verifier`
 
-            Download the binary for your OS from
+            **Option A — prebuilt binary:**
+
+            Download a binary for your operating system and architecture from:
+
             https://github.com/slsa-framework/verifier/releases
-            (this release was verified with `${{ env.VERIFIER_VERSION }}`),
-            then make it executable and put it into your `PATH`:
 
-            - `slsa-verifier-<version>-linux-amd64`
-            - `slsa-verifier-<version>-linux-arm64`
-            - `slsa-verifier-<version>-darwin-arm64`
-            - `slsa-verifier-<version>-windows-amd64.exe`
+            Make it executable if necessary and put it on your `PATH`, or run
+            it directly using its downloaded filename.
 
-            #### 2.3. Run (Linux / macOS / WSL / Git Bash)
+            **Option B — install with Go:**
 
             ```bash
-            slsa-verifier build attestations.intoto.jsonl ${{ needs.build.outputs.jar_name }} \
+            go install github.com/slsa-framework/verifier@${{ env.VERIFIER_VERSION }}
+            ```
+
+            Make sure your Go binary directory is on your `PATH`.
+
+            Verify the verifier download itself before trusting it when your
+            security requirements require an independently verified tool.
+
+            #### 2.3. Verify the JAR
+
+            ```bash
+            slsa-verifier build ${{ needs.build.outputs.provenance_name }} ${{ needs.build.outputs.jar_name }} \
               --param expected_source:github.com/${{ github.repository }} \
               --param expected_branch:${{ env.RELEASE_BRANCH }} \
               --param 'trusted_builders:[https://github.com/${{ github.workflow_ref }}]' \
@@ -427,5 +507,5 @@ jobs:
             </details>
           files: |
             dist/${{ needs.build.outputs.jar_name }}
-            dist/attestations.intoto.jsonl
+            dist/${{ needs.build.outputs.provenance_name }}
           fail_on_unmatched_files: true
