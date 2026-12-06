@@ -255,7 +255,7 @@ jobs:
       build-from-source: false
       verify: true
       # renovate: datasource=github-releases depName=slsa-framework/attester
-      version: v0.1.1
+      version: v0.1.2
       artifact-name: slsa-attestations
 
   # ================================================================
