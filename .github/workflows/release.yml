@@ -59,7 +59,7 @@ env:
   RELEASE_BRANCH: main
   SLSA_ACTIONS_REF: v0.2.3
   # renovate: datasource=github-releases depName=slsa-framework/verifier
-  VERIFIER_VERSION: v0.1.1
+  VERIFIER_VERSION: v0.1.2
 
 on:
   workflow_dispatch:
