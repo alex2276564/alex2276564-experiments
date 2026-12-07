@@ -135,8 +135,8 @@
   "enabledManagers": [
 //    "gradle",                 // Java/Kotlin: build.gradle, build.gradle.kts
 //    "gradle-wrapper",         // Gradle wrapper: gradle/wrapper/gradle-wrapper.properties
-    "github-actions",         // GitHub Actions: .github/workflows/*.yml
-    "custom.regex"            // custom regex managers
+//    "github-actions",         // GitHub Actions: .github/workflows/*.yml
+//    "custom.regex"            // custom regex managers
   ],
 
   // ================================================================
