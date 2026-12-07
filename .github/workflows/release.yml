@@ -3,35 +3,43 @@ name: Release Minecraft Plugin
 # =============================================================================
 # SECURITY MODEL / TRUST BOUNDARIES
 # -----------------------------------------------------------------------------
-# INDEPENDENT (outside this repository's control):
-#   - The SIGNER. Provenance is generated and signed by the reusable workflow
-#     slsa-framework/actions (attest_actions.yml, running slsa-attester) in a
-#     job of its own. The Sigstore certificate identifies that workflow at a
-#     pinned release tag, so nothing in this repository can forge the
-#     signature, and consumers pin that identity when they verify.
+# SIGNER / OBSERVER (separate from this repository's workflow):
+#   - The reusable workflow slsa-framework/actions (attest_actions.yml, running
+#     slsa-attester) observes this run and signs the provenance in a job of
+#     its own.
+#   - The Sigstore certificate identifies that workflow at a pinned release
+#     tag. Consumers pin that identity when they verify.
+#   - This is a trust relationship, not an absolute guarantee: it also relies
+#     on GitHub Actions, Sigstore, and the slsa-framework/actions workflow and
+#     its dependencies.
 #
-# NOT INDEPENDENT (controlled by this repository):
-#   - The BUILDER. Gradle runs in the "build" job of THIS workflow. The
-#     attester only observes the run and attests the artifacts the build job
-#     uploaded. The provenance names this workflow as the builder (builder.id).
+# BUILDER (controlled by this repository):
+#   - Gradle runs in the "build" job of THIS workflow. The attester only
+#     observes the run and attests the artifacts the build job uploaded. The
+#     provenance names this workflow as the builder (builder.id).
 #
-# WHAT THE PROVENANCE PROVES:
-#   - Which repository, branch, commit and workflow run produced the JAR,
-#     and that the file was not modified after the attested build.
+# WHAT VERIFICATION CHECKS:
+#   - The JAR digest matches a subject of the signed provenance.
+#   - The provenance names the expected repository, branch and builder.
+#   - The signature matches the expected external signer identity.
+#   - The verifier evaluates its controls at the requested SLSA level.
 #
 # WHAT IT DOES NOT PROVE:
-#   - That the build itself was honest. If this repository, this workflow, a
-#     dependency or an action used by the build job is compromised, the
-#     attester will faithfully sign the malicious output.
+#   - That the build was honest or that the source, build scripts, actions and
+#     dependencies were safe. If any of them is compromised, the attester will
+#     faithfully sign the malicious output. The provenance also does not list
+#     every dependency of the build.
 #
 # MITIGATIONS IN THIS FILE:
-#   - Releases can only be run from RELEASE_BRANCH (and verify checks it too).
-#   - No Gradle cache is restored, and the Gradle wrapper is validated.
+#   - Accidental releases from an unexpected ref are blocked (a guard against
+#     mistakes, NOT a security boundary: whoever can edit this workflow can
+#     remove the check; consumers verify the branch independently).
+#   - No Gradle cache is restored.
 #   - The attester release is pinned and verified against its own provenance.
 #   - The JAR is verified against the provenance BEFORE anything is published.
 #   Recommended outside this file: rulesets/branch protection for the release
-#   branch and release tags, a protected deployment environment, and
-#   reproducible builds.
+#   branch and release tags, restricted permission to run releases (e.g. a
+#   protected environment), and reproducible builds.
 # =============================================================================
 
 # =============================================================================
@@ -40,16 +48,19 @@ name: Release Minecraft Plugin
 # PLUGIN_NAME      - human-readable plugin name used for artifacts & releases.
 # JAVA_VERSION     - JDK version used for build and analysis.
 # JAVA_DIST        - JDK distribution.
-# RELEASE_BRANCH   - the only branch this workflow may be run from. It is
-#                    enforced in the build job and checked again by the
-#                    provenance verification.
+# RELEASE_BRANCH   - expected branch, checked by this workflow and by the
+#                    provenance verification. Repository protections must
+#                    enforce who can change and run releases.
 # SLSA_ACTIONS_REF - release tag of slsa-framework/actions. It MUST equal the
 #                    tag in the "uses:" lines below (provenance and verify
 #                    jobs): "uses:" cannot read env, so the tag is written in
 #                    several places. Renovate updates all of them in one PR
-#                    (see .github/renovate.json5). The tag is the signer
-#                    identity recorded in the Sigstore certificate, so never
-#                    replace it with a branch or a commit SHA.
+#                    (see .github/renovate.json5). The tag is also part of the
+#                    signer identity recorded in the Sigstore certificate
+#                    (attest_actions.yml@refs/tags/<tag>). Never use a branch.
+#                    A commit SHA would also work, but the signer identity
+#                    would then be ...@<sha>, and the verify step and the
+#                    release notes would have to be changed accordingly.
 # VERIFIER_VERSION - slsa-verifier release used by the verify job.
 # =============================================================================
 env:
@@ -57,9 +68,9 @@ env:
   JAVA_VERSION: '17'
   JAVA_DIST: 'temurin'
   RELEASE_BRANCH: main
-  SLSA_ACTIONS_REF: v0.2.3
+  SLSA_ACTIONS_REF: v0.2.2
   # renovate: datasource=github-releases depName=slsa-framework/verifier
-  VERIFIER_VERSION: v0.1.2
+  VERIFIER_VERSION: v0.1.1
 
 on:
   workflow_dispatch:
@@ -110,9 +121,9 @@ jobs:
         with:
           egress-policy: audit
 
-      # workflow_dispatch can be started from any branch, including one with
-      # a modified copy of this workflow. Only the release branch may publish.
-      # The tag is validated here so that a bad version fails before the build.
+      # Guard against accidental releases from an unexpected ref and against
+      # invalid tag names (fails before the build). Not a security boundary:
+      # protect workflow changes and release permissions separately.
       - name: Validate release inputs
 
         env:
@@ -151,7 +162,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-disabled: true
-          validate-wrappers: true
 
       - name: Check Gradle version matches input
         env:
@@ -231,8 +241,12 @@ jobs:
   #   attester from the repository tip, unpinned and unverified.
   # - The attester version is pinned explicitly: the reusable workflow
   #   passes an empty "version" when none is given.
-  # - The "uses:" ref must be a release tag, never a branch or a SHA, and
-  #   must match SLSA_ACTIONS_REF above.
+  # - This workflow uses a release tag for the observer. The tag must match
+  #   SLSA_ACTIONS_REF. A SHA ref is also supported, but requires a matching
+  #   signer identity in verification and release instructions.
+  # - Once actions.lock gains reusable workflow support (planned, see
+  #   https://github.com/github/gh-actions-lock/issues/179), this tag will
+  #   be SHA-pinned via the lockfile, eliminating tag re-pointing risk.
   # - harden-runner cannot be added to this job: GitHub does not allow
   #   injecting steps into a called reusable workflow.
   # ================================================================
@@ -245,7 +259,7 @@ jobs:
       id-token: write   # Sigstore keyless signing
       contents: read
 
-    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.3
+    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.2
     with:
       watch-jobs: build
       timeout: 15m
@@ -255,7 +269,7 @@ jobs:
       build-from-source: false
       verify: true
       # renovate: datasource=github-releases depName=slsa-framework/attester
-      version: v0.1.2
+      version: v0.1.1
       artifact-name: slsa-attestations
 
   # ================================================================
@@ -273,6 +287,9 @@ jobs:
 
     permissions:
       contents: read
+
+    outputs:
+      provenance_sha256: ${{ steps.files.outputs.provenance_sha256 }}
 
     steps:
       - name: Harden Runner
@@ -321,9 +338,12 @@ jobs:
             exit 1
           fi
 
+          provenance_sha256="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+
           {
             echo "jar_path=$jar_path"
             echo "attestation_path=${found[0]}"
+            echo "provenance_sha256=$provenance_sha256"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify SLSA build provenance
@@ -335,7 +355,7 @@ jobs:
           expected-branch: ${{ env.RELEASE_BRANCH }}
           # The builder is this very workflow (as run from the release branch).
           trusted-builders: |
-            https://github.com/${{ github.workflow_ref }}
+            https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/${{ env.RELEASE_BRANCH }}
           # The signer is the independent attest_actions.yml at the pinned tag.
           signer: |
             sigstore::https://token.actions.githubusercontent.com::https://github.com/slsa-framework/actions/.github/workflows/attest_actions.yml@refs/tags/${{ env.SLSA_ACTIONS_REF }}
@@ -381,6 +401,7 @@ jobs:
           JAR_NAME: ${{ needs.build.outputs.jar_name }}
           PROVENANCE_NAME: ${{ needs.build.outputs.provenance_name }}
           EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          EXPECTED_PROVENANCE_SHA256: ${{ needs.verify.outputs.provenance_sha256 }}
 
         run: |
           set -euo pipefail
@@ -399,6 +420,14 @@ jobs:
             find slsa -type f
             exit 1
           fi
+
+          actual_provenance_sha256="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+
+          if [ "$actual_provenance_sha256" != "$EXPECTED_PROVENANCE_SHA256" ]; then
+            echo "::error::Provenance differs from the file verified in the verify job"
+            exit 1
+          fi
+
           cp -- "${found[0]}" "dist/$PROVENANCE_NAME"
 
           echo "=== dist contents ==="
@@ -414,7 +443,7 @@ jobs:
           # in the "release_version" input (e.g. "1.0.0").
           tag_name: ${{ inputs.release_version }}
           name: ${{ inputs.release_version }}
-          # Tag exactly the commit that was built and attested.
+          # Used when creating a new tag; an existing tag is not moved.
           target_commitish: ${{ github.sha }}
           body: |
             ${{ inputs.release_notes }}
@@ -428,9 +457,14 @@ jobs:
 
             After downloading the JAR from this release, run:
 
-            **Linux / macOS:**
+            **Linux:**
             ```bash
             sha256sum ${{ needs.build.outputs.jar_name }}
+            ```
+
+            **macOS:**
+            ```bash
+            shasum -a 256 ${{ needs.build.outputs.jar_name }}
             ```
 
             **Windows (PowerShell):**
@@ -448,16 +482,23 @@ jobs:
 
             ---
 
-            ### 2. Verify SLSA provenance (supply-chain integrity)
+            ### 2. Verify SLSA provenance (optional extra check)
 
-            This release ships SLSA build provenance for the JAR.
+            This release includes signed SLSA build provenance. It lets you check
+            that this JAR is the file produced by this repository's
+            [GitHub Actions release workflow](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            (not built on a developer's computer) from commit
+            [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
+            on branch `${{ env.RELEASE_BRANCH }}`, and that it was not swapped or
+            modified afterwards. The record is signed by an independent party:
+            the SLSA project's
+            [attest_actions.yml](https://github.com/slsa-framework/actions/blob/${{ env.SLSA_ACTIONS_REF }}/.github/workflows/attest_actions.yml)
+            workflow from [slsa-framework/actions](https://github.com/slsa-framework/actions),
+            not by this repository.
 
-            - The provenance is **signed** (Sigstore) by the independent
-              `attest_actions.yml` workflow of
-              [slsa-framework/actions](https://github.com/slsa-framework/actions).
-            - The provenance names this repository's release workflow as the
-              **builder**: the JAR was built by this repository's GitHub Actions
-              workflow run, and the signer observed that run.
+            This helps detect an altered or substituted JAR. It does not guarantee
+            that the source code, dependencies or build process were free from
+            compromise.
 
             #### 2.1. Download
 
@@ -475,16 +516,16 @@ jobs:
             Make it executable if necessary and put it on your `PATH`, or run
             it directly using its downloaded filename.
 
+            If your security requirements demand an independently verified tool,
+            verify the downloaded binary against its release provenance before use.
+
             **Option B — install with Go:**
 
             ```bash
-            go install github.com/slsa-framework/verifier
+            go install github.com/slsa-framework/verifier@latest
             ```
 
             Make sure your Go binary directory is on your `PATH`.
-
-            Verify the verifier download itself before trusting it when your
-            security requirements require an independently verified tool.
 
             #### 2.3. Verify the JAR
 
@@ -492,14 +533,23 @@ jobs:
             slsa-verifier build ${{ needs.build.outputs.provenance_name }} ${{ needs.build.outputs.jar_name }} \
               --param expected_source:github.com/${{ github.repository }} \
               --param expected_branch:${{ env.RELEASE_BRANCH }} \
-              --param 'trusted_builders:[https://github.com/${{ github.workflow_ref }}]' \
+              --param 'trusted_builders:[https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/${{ env.RELEASE_BRANCH }}]' \
               --signer 'sigstore::https://token.actions.githubusercontent.com::https://github.com/slsa-framework/actions/.github/workflows/attest_actions.yml@refs/tags/${{ env.SLSA_ACTIONS_REF }}' \
               --require-signatures --level 3 -v
             ```
 
-            The `--signer` value contains the version of the signing workflow
-            used for **this** release. Other releases may use a different tag:
-            always copy the command from the notes of the release you verify.
+            **Important:**
+
+            - Use the `--param` and `--signer` values exactly as shown. The
+              `--signer` value contains the tag of the signing workflow used for
+              **this** release, and other releases may use a different tag.
+              How you invoke `slsa-verifier` itself (binary name or path) may
+              differ depending on how you installed it.
+            - Verification is only as trustworthy as the expected values you
+              compare against. These notes are published next to the JAR, so
+              someone who could replace the JAR could also edit this text. Check
+              that the repository, the builder workflow and the signer
+              [slsa-framework/actions](https://github.com/slsa-framework/actions) match what you expect.
 
             If verification fails, **do not trust this file** and open an issue:
             https://github.com/${{ github.repository }}/issues
