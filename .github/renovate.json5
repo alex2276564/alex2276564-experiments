@@ -69,7 +69,7 @@
   // Controls when Renovate creates PRs for dependency updates.
 
   "schedule": [
-    "on monday"
+    "at any time"
   ],
 
   // ================================================================
@@ -135,14 +135,25 @@
   "enabledManagers": [
 //    "gradle",                 // Java/Kotlin: build.gradle, build.gradle.kts
 //    "gradle-wrapper",         // Gradle wrapper: gradle/wrapper/gradle-wrapper.properties
-//    "github-actions",         // GitHub Actions: .github/workflows/*.yml
-//    "custom.regex"            // custom regex managers (SLSA versions in release.yml)
+    "github-actions",         // GitHub Actions: .github/workflows/*.yml
+    "custom.regex"            // custom regex managers
   ],
 
   // ================================================================
-  // 🔏 CUSTOM MANAGERS: SLSA versions in release.yml
+  // 🔏 CUSTOM MANAGERS
   // ================================================================
   "customManagers": [
+    {
+      "description": "bun-version in setup-bun workflow inputs — step-security/setup-bun is not in Renovate's recognized actions list, so the built-in github-actions manager cannot extract it",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.*\\.ya?ml$/"],
+      "matchStrings": [
+        "bun-version:\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "bun",
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "npm"
+    },
     {
       "description": "SLSA_ACTIONS_REF must always equal the tag in the slsa-framework/actions 'uses:' lines",
       "customType": "regex",
