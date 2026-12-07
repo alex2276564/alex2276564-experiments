@@ -482,10 +482,10 @@ jobs:
 
             ---
 
-            ### 2. Verify SLSA provenance (optional extra check)
+            ### 2. Verify SLSA provenance (supply-chain integrity)
 
-            This release includes signed SLSA build provenance. It lets you check
-            that this JAR is the file produced by this repository's
+            This release includes signed SLSA Build Level 3 provenance. It lets
+            you check that this JAR is the file produced by this repository's
             [GitHub Actions release workflow](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
             (not built on a developer's computer) from commit
             [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
@@ -535,7 +535,9 @@ jobs:
               --param expected_branch:${{ env.RELEASE_BRANCH }} \
               --param 'trusted_builders:[https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/heads/${{ env.RELEASE_BRANCH }}]' \
               --signer 'sigstore::https://token.actions.githubusercontent.com::https://github.com/slsa-framework/actions/.github/workflows/attest_actions.yml@refs/tags/${{ env.SLSA_ACTIONS_REF }}' \
-              --require-signatures --level 3 -v
+              --require-signatures \
+              --level 3 \
+              -v
             ```
 
             **Important:**
