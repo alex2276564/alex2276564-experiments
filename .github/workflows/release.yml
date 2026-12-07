@@ -68,9 +68,9 @@ env:
   JAVA_VERSION: '17'
   JAVA_DIST: 'temurin'
   RELEASE_BRANCH: main
-  SLSA_ACTIONS_REF: v0.2.2
+  SLSA_ACTIONS_REF: v0.2.3
   # renovate: datasource=github-releases depName=slsa-framework/verifier
-  VERIFIER_VERSION: v0.1.1
+  VERIFIER_VERSION: v0.1.2
 
 on:
   workflow_dispatch:
@@ -259,7 +259,7 @@ jobs:
       id-token: write   # Sigstore keyless signing
       contents: read
 
-    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.2
+    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.3
     with:
       watch-jobs: build
       timeout: 15m
@@ -269,7 +269,7 @@ jobs:
       build-from-source: false
       verify: true
       # renovate: datasource=github-releases depName=slsa-framework/attester
-      version: v0.1.1
+      version: v0.1.2
       artifact-name: slsa-attestations
 
   # ================================================================
