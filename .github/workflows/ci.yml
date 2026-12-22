@@ -40,7 +40,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -76,7 +76,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -144,7 +144,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
 
       - name: Run jactionlint (pedantic + online + strict exit)
-        uses: jdx/arbitre@v3.0.0
+        uses: jdx/arbitre@v3.1.0
         with:
           profile: pedantic
           online: strict
@@ -168,7 +168,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -202,7 +202,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -241,7 +241,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
